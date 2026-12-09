@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { MqttClient } from "mqtt";
 import Header from "./components/Header";
 import StatusCard from "./components/StatusCard";
@@ -8,35 +14,75 @@ import HydraulicPressureChart from "./components/HydraulicPressureChart";
 import BucketAngleGauge from "./components/BucketAngleGauge";
 import EngineRpmAlert from "./components/EngineRpmAlert";
 import MuteButton from "./components/MuteButton";
-import { solveCounterfactualRecourse } from "./lib/recourseSolver";
+import {
+  solveCounterfactualRecourse,
+  type RecourseResult,
+} from "./lib/recourseSolver";
+import {
+  evaluateHazardTrigger,
+  parseTelemetryPayload,
+  type ParsedTelemetry,
+  type RawTelemetryPayload,
+} from "./lib/telemetryParser";
+import {
+  appendHmlRecord,
+  clearHmlLogs,
+  computeHmlSummary,
+  getHmlLogs,
+} from "./lib/hmlMetrics";
 import { playSoftChime } from "./lib/softChime";
-
-interface TelemetryPayload {
-  excavator_id?: string;
-  timestamp?: number;
-  sensors?: {
-    hydraulic_pressure_bar?: number;
-    engine_rpm?: number;
-    bucket_angle?: number;
-    oil_temperature?: number;
-    oil_temperature_c?: number;
-    temp?: number;
-  };
-  cortex_inference?: {
-    soil_strata?: string;
-    is_anomaly?: boolean;
-    action_advisory?: string;
-    agent_directive?: string;
-    cmsi_score?: number;
-    cavitation_hz?: number;
-    rig_dispatched?: boolean;
-    dtc_code?: string;
-  };
-}
 
 interface ExtendedWindow extends Window {
   webkitAudioContext?: typeof AudioContext;
 }
+
+interface PendingRenderMeasurement {
+  seq: number;
+  scenarioId?: string;
+  triggered: boolean;
+  tIngest: number;
+  tAfterDispatch: number;
+  T_eval: number;
+  T_infer: number;
+  T_pipe: number;
+  parsed: ParsedTelemetry;
+  recourse: RecourseResult;
+}
+
+const INITIAL_TELEMETRY: ParsedTelemetry = {
+  unitId: "XCMG-EX-04",
+  timestampMs: 0,
+  pHyd: 24.5,
+  thetaBoom: 35.0,
+  thetaArm: 60.0,
+  thetaBkt: 45.0,
+  rpm: 1400,
+  soilStrata: "SOFT",
+  soilResistance: 0.3,
+  oilTemp: 55.0,
+  terrainInclination: 5.0,
+  isAnomalyHint: false,
+  advisory: "",
+  agentDirective: "",
+  cmsiScore: 45,
+  cavitationFreq: 20,
+  rigDispatched: false,
+};
+
+const INITIAL_RECOURSE: RecourseResult = {
+  triggered: false,
+  currentBucketAngleDeg: 45.0,
+  currentEngineRpm: 1400,
+  targetBucketAngleDeg: null,
+  targetEngineRpm: null,
+  deltaBucketAngleDeg: 0,
+  deltaEngineRpm: 0,
+  predictedPressureBar: 24.5,
+  evalMs: 0,
+  inferenceMs: 0,
+  iterations: 0,
+  kfcCompliant: true,
+};
 
 function getOrCreateAudioContext(
   ref: React.MutableRefObject<AudioContext | null>
@@ -56,46 +102,140 @@ function getOrCreateAudioContext(
 }
 
 export default function Home() {
-  // Telemetry State
-  const [pressureValue, setPressureValue] = useState(24.5);
-  const [rpmValue, setRpmValue] = useState(1400);
-  const [bucketAngle, setBucketAngle] = useState(45);
-  const [oilTemp, setOilTemp] = useState(55);
-  const [strata, setStrata] = useState<"SOFT" | "ROCK">("SOFT");
-  const [latency, setLatency] = useState(25);
-  const [isAnomaly, setIsAnomaly] = useState(false);
-  const [advisory, setAdvisory] = useState("");
-  const [agentDirective, setAgentDirective] = useState("");
-  const [cmsiScore, setCmsiScore] = useState(45);
-  const [cavitationFreq, setCavitationFreq] = useState(20);
-  const [rigDispatched, setRigDispatched] = useState(false);
-  const [unitId, setUnitId] = useState("XCMG-EX-04");
+  const [telemetry, setTelemetry] =
+    useState<ParsedTelemetry>(INITIAL_TELEMETRY);
+  const [recourse, setRecourse] = useState<RecourseResult>(INITIAL_RECOURSE);
+  const [latencyMs, setLatencyMs] = useState(12);
+  const [lastHmlMs, setLastHmlMs] = useState<number | null>(null);
+  const [brokerStatus, setBrokerStatus] = useState<
+    "connected" | "reconnecting" | "standby"
+  >("standby");
+  const [renderSeq, setRenderSeq] = useState(0);
 
   // Soft Chime Audio State (one-shot transition cue, anti-alarm fatigue)
   const [hasStarted, setHasStarted] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const prevHazardRef = useRef<boolean>(false);
+  const isHazardActiveRef = useRef<boolean>(false);
+  const prevChimeHazardRef = useRef<boolean>(false);
 
-  // In-Cab Edge AI: Solve Actionable Counterfactual Recourse via L-BFGS-B
-  const recourse = useMemo(
-    () =>
-      solveCounterfactualRecourse({
-        pressureBar: pressureValue,
-        bucketAngleDeg: bucketAngle,
-        engineRpm: rpmValue,
-        soilStrata: strata,
-        oilTempC: oilTemp,
-      }),
-    [pressureValue, bucketAngle, rpmValue, strata, oilTemp]
-  );
+  const pendingRenderRef = useRef<PendingRenderMeasurement | null>(null);
+  const seqCounterRef = useRef<number>(0);
+
+  const ingestPayload = useCallback((raw: string | RawTelemetryPayload) => {
+    const tIngest = performance.now();
+
+    let parsed: ParsedTelemetry;
+    try {
+      parsed = parseTelemetryPayload(raw);
+    } catch (err) {
+      console.error("Failed to parse telemetry payload:", err);
+      return;
+    }
+
+    const nextTriggered = evaluateHazardTrigger(
+      parsed.pHyd,
+      isHazardActiveRef.current
+    );
+    isHazardActiveRef.current = nextTriggered;
+
+    const tAfterEval = performance.now();
+    const T_eval = tAfterEval - tIngest;
+
+    const nextRecourse = solveCounterfactualRecourse({
+      pressureBar: parsed.pHyd,
+      bucketAngleDeg: parsed.thetaBkt,
+      engineRpm: parsed.rpm,
+      soilStrata: parsed.soilStrata,
+      soilResistance: parsed.soilResistance,
+      oilTempC: parsed.oilTemp,
+      terrainSlopeDeg: parsed.terrainInclination,
+      forceTriggered: nextTriggered,
+    });
+
+    const tAfterInfer = performance.now();
+    const T_infer = Math.max(nextRecourse.inferenceMs, tAfterInfer - tAfterEval);
+
+    if (parsed.timestampMs > 0) {
+      const clockDelta = Date.now() - parsed.timestampMs;
+      if (clockDelta >= 0 && clockDelta <= 1000) {
+        setLatencyMs(Math.round(clockDelta));
+      } else {
+        setLatencyMs(Math.max(1, Math.round(T_eval + T_infer)));
+      }
+    }
+
+    const nextSeq = ++seqCounterRef.current;
+    setTelemetry(parsed);
+    setRecourse(nextRecourse);
+    setRenderSeq(nextSeq);
+
+    const tAfterDispatch = performance.now();
+    const T_pipe = tAfterDispatch - tAfterInfer;
+
+    pendingRenderRef.current = {
+      seq: nextSeq,
+      scenarioId: parsed.scenarioId,
+      triggered: nextRecourse.triggered,
+      tIngest,
+      tAfterDispatch,
+      T_eval,
+      T_infer,
+      T_pipe,
+      parsed,
+      recourse: nextRecourse,
+    };
+  }, []);
+
+  // Measure UI paint latency via requestAnimationFrame right after React DOM commit
+  useLayoutEffect(() => {
+    const pending = pendingRenderRef.current;
+    if (!pending || pending.seq !== renderSeq) return;
+    pendingRenderRef.current = null;
+
+    let rafId = 0;
+    rafId = requestAnimationFrame(() => {
+      const tRender = performance.now();
+      const T_UI = tRender - pending.tAfterDispatch;
+      const HML = tRender - pending.tIngest;
+
+      const record = appendHmlRecord({
+        scenarioId: pending.scenarioId,
+        triggered: pending.triggered,
+        t_ingest: pending.tIngest,
+        T_eval: pending.T_eval,
+        T_infer: pending.T_infer,
+        T_pipe: pending.T_pipe,
+        T_UI,
+        t_render: tRender,
+        HML,
+        pHyd: pending.parsed.pHyd,
+        thetaBkt: pending.parsed.thetaBkt,
+        rpm: pending.parsed.rpm,
+        targetBucketAngle: pending.recourse.targetBucketAngleDeg,
+        targetRpm: pending.recourse.targetEngineRpm,
+        predictedPressureBar: pending.recourse.predictedPressureBar,
+        kfcCompliant: pending.recourse.kfcCompliant,
+        withinBudget:
+          HML < 50.0 && pending.T_infer <= 20.0 && pending.T_eval <= 1.0,
+      });
+
+      if (pending.triggered) {
+        setLastHmlMs(record.HML);
+      } else {
+        setLastHmlMs(null);
+      }
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [renderSeq]);
 
   const isHazardActive = recourse.triggered;
 
   // Play soft chime ONCE on state transitions (hazard activation or safe recovery)
   useEffect(() => {
-    const wasHazard = prevHazardRef.current;
-    prevHazardRef.current = isHazardActive;
+    const wasHazard = prevChimeHazardRef.current;
+    prevChimeHazardRef.current = isHazardActive;
 
     if (!hasStarted || isMuted) return;
 
@@ -116,177 +256,155 @@ export default function Home() {
     };
   }, []);
 
-  // Live MQTT Telemetry Subscription (localhost WebSocket with fallback to public broker)
+  // Expose local HML log buffer and injector hook for automated Sprint 4 benchmarking
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.__HML_LOGS__ = getHmlLogs();
+    window.__HML_CLEAR__ = clearHmlLogs;
+    window.__HML_SUMMARY__ = () => computeHmlSummary(getHmlLogs());
+    window.__TERRACORTEX_INJECT__ = (raw: unknown) => {
+      ingestPayload(raw as string | RawTelemetryPayload);
+    };
+    return () => {
+      delete window.__TERRACORTEX_INJECT__;
+    };
+  }, [ingestPayload]);
+
+  // 100% Offline-First Local MQTT/WebSocket Subscription (no external cloud fallback)
   useEffect(() => {
     let client: MqttClient | null = null;
-    let fallbackClient: MqttClient | null = null;
     let cancelled = false;
 
-    const attachMessageHandler = (mqttClient: MqttClient) => {
-      mqttClient.on("message", (_topic: string, message: Buffer) => {
-        try {
-          const data = JSON.parse(message.toString()) as TelemetryPayload;
-
-          if (data.timestamp) {
-            const now = Date.now();
-            const sent =
-              data.timestamp > 1e11 ? data.timestamp : data.timestamp * 1000;
-            let diff = now - sent;
-            if (diff < 0 || diff > 1000) {
-              diff = 15;
-            }
-            setLatency(diff);
-          }
-
-          if (data.excavator_id) {
-            setUnitId(data.excavator_id);
-          }
-
-          if (data.sensors) {
-            const rawPressure = data.sensors.hydraulic_pressure_bar;
-            if (rawPressure !== undefined) {
-              setPressureValue(rawPressure > 60 ? rawPressure / 10 : rawPressure);
-            }
-            if (data.sensors.engine_rpm !== undefined) {
-              setRpmValue(data.sensors.engine_rpm);
-            }
-            if (data.sensors.bucket_angle !== undefined) {
-              setBucketAngle(data.sensors.bucket_angle);
-            }
-            const rawTemp =
-              data.sensors.oil_temperature ??
-              data.sensors.oil_temperature_c ??
-              data.sensors.temp;
-            if (rawTemp !== undefined) {
-              setOilTemp(Number(rawTemp));
-            }
-          }
-
-          if (data.cortex_inference) {
-            const rawStrata = data.cortex_inference.soil_strata;
-            setStrata(
-              rawStrata === "HARD_ROCK" || rawStrata === "ROCK" ? "ROCK" : "SOFT"
-            );
-            setIsAnomaly(!!data.cortex_inference.is_anomaly);
-            if (data.cortex_inference.action_advisory) {
-              setAdvisory(data.cortex_inference.action_advisory);
-            }
-            if (data.cortex_inference.agent_directive) {
-              setAgentDirective(data.cortex_inference.agent_directive);
-            }
-            if (data.cortex_inference.cmsi_score !== undefined) {
-              setCmsiScore(data.cortex_inference.cmsi_score);
-            }
-            if (data.cortex_inference.cavitation_hz !== undefined) {
-              setCavitationFreq(data.cortex_inference.cavitation_hz);
-            }
-            if (data.cortex_inference.rig_dispatched !== undefined) {
-              setRigDispatched(Boolean(data.cortex_inference.rig_dispatched));
-            }
-          }
-        } catch (e) {
-          console.error("Error parsing MQTT payload", e);
-        }
-      });
-    };
+    const wsUrl =
+      process.env.NEXT_PUBLIC_MQTT_WS_URL || "ws://localhost:9001";
 
     import("mqtt").then((mqttModule) => {
       if (cancelled) return;
       const mqtt = mqttModule.default || mqttModule;
 
-      const isLocal =
-        typeof window !== "undefined" &&
-        (window.location.hostname === "localhost" ||
-          window.location.hostname === "127.0.0.1");
-      const wsUrl = isLocal
-        ? "ws://localhost:9001"
-        : "wss://test.mosquitto.org:8081";
-
-      client = mqtt.connect(wsUrl);
+      client = mqtt.connect(wsUrl, {
+        reconnectPeriod: 2000,
+        connectTimeout: 3000,
+        clean: true,
+      });
 
       client.on("connect", () => {
+        if (cancelled) return;
+        setBrokerStatus("connected");
         client?.subscribe("terracortex/dashboard");
       });
 
-      client.on("error", () => {
-        if (wsUrl.includes("localhost") && !fallbackClient && !cancelled) {
-          client?.end(true);
-          fallbackClient = mqtt.connect("wss://test.mosquitto.org:8081");
-          fallbackClient.on("connect", () => {
-            fallbackClient?.subscribe("terracortex/dashboard");
-          });
-          attachMessageHandler(fallbackClient);
-        }
+      client.on("reconnect", () => {
+        if (!cancelled) setBrokerStatus("reconnecting");
       });
 
-      attachMessageHandler(client);
+      client.on("offline", () => {
+        if (!cancelled) setBrokerStatus("standby");
+      });
+
+      client.on("close", () => {
+        if (!cancelled) setBrokerStatus("standby");
+      });
+
+      client.on("error", () => {
+        if (!cancelled) setBrokerStatus("standby");
+      });
+
+      client.on("message", (_topic: string, message: Buffer) => {
+        ingestPayload(message.toString());
+      });
     });
 
     return () => {
       cancelled = true;
-      if (client) client.end();
-      if (fallbackClient) fallbackClient.end();
+      if (client) {
+        client.end(true);
+      }
     };
-  }, []);
+  }, [ingestPayload]);
 
   let rpmStatus: "ok" | "warn" | "overload" =
-    isHazardActive || isAnomaly || cmsiScore >= 85
+    isHazardActive || telemetry.isAnomalyHint || telemetry.cmsiScore >= 85
       ? "overload"
-      : cmsiScore >= 70
+      : telemetry.cmsiScore >= 70
       ? "warn"
       : "ok";
-  let displayAdvisory = agentDirective || advisory;
+  let displayAdvisory = telemetry.agentDirective || telemetry.advisory;
 
   if (
     isHazardActive &&
     recourse.targetBucketAngleDeg !== null &&
     recourse.targetEngineRpm !== null
   ) {
-    displayAdvisory = `Align bucket to ${recourse.targetBucketAngleDeg.toFixed(1)}° (${
+    displayAdvisory = `Align bucket to ${recourse.targetBucketAngleDeg.toFixed(
+      1
+    )}° (${
       recourse.deltaBucketAngleDeg >= 0 ? "+" : ""
     }${recourse.deltaBucketAngleDeg.toFixed(1)}°) and set throttle to ${
       recourse.targetEngineRpm
     } RPM (predicted ${recourse.predictedPressureBar} bar).`;
-  } else if (oilTemp >= 70) {
+  } else if (telemetry.oilTemp >= 70) {
     rpmStatus = "overload";
-    if (oilTemp >= 90) {
+    if (telemetry.oilTemp >= 90) {
       displayAdvisory =
         "CRITICAL THERMAL SHUTDOWN: Oil temperature > 90°C! Shut down machine immediately!";
     } else {
       displayAdvisory =
         "WORK STOPPAGE: Oil temperature >= 70°C! Execute cooling cycle.";
     }
-  } else if (oilTemp > 65 && rpmStatus !== "overload") {
+  } else if (telemetry.oilTemp > 65 && rpmStatus !== "overload") {
     rpmStatus = "warn";
     displayAdvisory = "CAUTION: Elevated oil temperature (> 65°C).";
   }
 
-  const pingStatus: "ok" | "warn" = latency > 100 ? "warn" : "ok";
+  const pingStatus: "ok" | "warn" = latencyMs > 100 ? "warn" : "ok";
 
   const handleSimulateHazard = () => {
     getOrCreateAudioContext(audioCtxRef);
     setHasStarted(true);
-    setStrata("ROCK");
-    setPressureValue(38.5);
-    setBucketAngle(72);
-    setRpmValue(1880);
-    setCmsiScore(88);
-    setCavitationFreq(120);
-    setIsAnomaly(true);
+    ingestPayload({
+      excavator_id: telemetry.unitId,
+      scenario_id: "manual_hazard_38_5",
+      timestamp: Date.now(),
+      p_hyd: 38.5,
+      theta_boom: 42.0,
+      theta_arm: 68.0,
+      theta_bkt: 72.0,
+      rpm: 1880,
+      soil_resistance: 0.92,
+      oil_temp: 76.5,
+      terrain_inclination: 12.0,
+      cortex_inference: {
+        soil_strata: "HARD_ROCK",
+        is_anomaly: true,
+        cmsi_score: 88,
+        cavitation_hz: 120,
+      },
+    });
   };
 
   const handleResetNominal = () => {
     getOrCreateAudioContext(audioCtxRef);
     setHasStarted(true);
-    setStrata("SOFT");
-    setPressureValue(21.5);
-    setBucketAngle(42);
-    setRpmValue(1520);
-    setCmsiScore(45);
-    setCavitationFreq(20);
-    setIsAnomaly(false);
-    setAdvisory("");
-    setAgentDirective("");
+    ingestPayload({
+      excavator_id: telemetry.unitId,
+      scenario_id: "manual_nominal_21_5",
+      timestamp: Date.now(),
+      p_hyd: 21.5,
+      theta_boom: 32.0,
+      theta_arm: 58.0,
+      theta_bkt: 42.0,
+      rpm: 1520,
+      soil_resistance: 0.3,
+      oil_temp: 55.0,
+      terrain_inclination: 4.0,
+      cortex_inference: {
+        soil_strata: "NORMAL_SOFT",
+        is_anomaly: false,
+        cmsi_score: 45,
+        cavitation_hz: 20,
+      },
+    });
   };
 
   return (
@@ -314,12 +432,18 @@ export default function Home() {
         <div className="shrink-0">
           <Header
             status={pingStatus}
-            latency={latency}
-            unitId={unitId}
-            cmsi={cmsiScore}
-            oilTemp={oilTemp}
-            rigDispatched={rigDispatched || cmsiScore >= 85 || oilTemp >= 90}
+            latency={latencyMs}
+            unitId={telemetry.unitId}
+            cmsi={telemetry.cmsiScore}
+            oilTemp={telemetry.oilTemp}
+            rigDispatched={
+              telemetry.rigDispatched ||
+              telemetry.cmsiScore >= 85 ||
+              telemetry.oilTemp >= 90
+            }
             inferenceMs={recourse.inferenceMs}
+            hmlMs={lastHmlMs}
+            brokerStatus={brokerStatus}
             isHazardActive={isHazardActive}
             onSimulateHazard={handleSimulateHazard}
             onResetNominal={handleResetNominal}
@@ -332,8 +456,8 @@ export default function Home() {
             <div className="flex-[1.2] flex flex-col gap-3.5 min-h-0">
               <div className="flex-[1.2] min-h-0">
                 <StatusCard
-                  strata={strata}
-                  cmsi={cmsiScore}
+                  strata={telemetry.soilStrata}
+                  cmsi={telemetry.cmsiScore}
                   isHazardActive={isHazardActive}
                   targetRpm={recourse.targetEngineRpm}
                   targetBucketAngle={recourse.targetBucketAngleDeg}
@@ -342,8 +466,8 @@ export default function Home() {
               </div>
               <div className="flex-[1] min-h-0">
                 <HydraulicPressureChart
-                  pressure={pressureValue}
-                  cavitationFreq={cavitationFreq}
+                  pressure={telemetry.pHyd}
+                  cavitationFreq={telemetry.cavitationFreq}
                 />
               </div>
             </div>
@@ -352,23 +476,27 @@ export default function Home() {
             <div className="flex-[1] flex flex-col gap-3.5 min-h-0 pt-1">
               <div className="flex-1 min-h-0 flex flex-col justify-center">
                 <BucketAngleGauge
-                  angle={bucketAngle}
+                  angle={telemetry.thetaBkt}
                   targetAngle={recourse.targetBucketAngleDeg}
                   isHazardActive={isHazardActive}
                 />
               </div>
               <div className="shrink-0">
                 <EngineRpmAlert
-                  rpm={rpmValue}
+                  rpm={telemetry.rpm}
                   targetRpm={recourse.targetEngineRpm}
                   deltaRpm={recourse.deltaEngineRpm}
                   status={rpmStatus}
-                  pressure={pressureValue}
+                  pressure={telemetry.pHyd}
                   advisory={displayAdvisory}
-                  agentDirective={agentDirective}
-                  cmsiScore={cmsiScore}
-                  oilTemp={oilTemp}
-                  rigDispatched={rigDispatched || cmsiScore >= 85 || oilTemp >= 90}
+                  agentDirective={telemetry.agentDirective}
+                  cmsiScore={telemetry.cmsiScore}
+                  oilTemp={telemetry.oilTemp}
+                  rigDispatched={
+                    telemetry.rigDispatched ||
+                    telemetry.cmsiScore >= 85 ||
+                    telemetry.oilTemp >= 90
+                  }
                 />
               </div>
             </div>

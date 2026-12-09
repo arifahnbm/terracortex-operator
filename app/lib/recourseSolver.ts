@@ -36,6 +36,7 @@ export interface TelemetryInput {
   soilResistance?: number;
   oilTempC?: number;
   terrainSlopeDeg?: number;
+  forceTriggered?: boolean;
 }
 
 export interface RecourseResult {
@@ -363,7 +364,8 @@ export function solveCounterfactualRecourse(
   );
   const currentRpm = clamp(input.engineRpm, ENGINE_RPM_MIN, ENGINE_RPM_MAX);
 
-  const triggered = input.pressureBar > PRESSURE_CRITICAL_BAR;
+  const triggered =
+    input.forceTriggered ?? input.pressureBar > PRESSURE_CRITICAL_BAR;
   const evalMs = performance.now() - tEvalStart;
 
   if (!triggered) {

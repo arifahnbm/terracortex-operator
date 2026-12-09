@@ -6,6 +6,8 @@ interface HeaderProps {
   oilTemp?: number;
   rigDispatched?: boolean;
   inferenceMs?: number;
+  hmlMs?: number | null;
+  brokerStatus?: "connected" | "reconnecting" | "standby";
   isHazardActive?: boolean;
   onSimulateHazard?: () => void;
   onResetNominal?: () => void;
@@ -19,6 +21,8 @@ export default function Header({
   oilTemp = 55,
   rigDispatched = false,
   inferenceMs = 0,
+  hmlMs = null,
+  brokerStatus = "standby",
   isHazardActive = false,
   onSimulateHazard,
   onResetNominal,
@@ -127,8 +131,24 @@ export default function Header({
         {isHazardActive && (
           <span className="px-2 py-0.5 rounded bg-slate-900 text-[#00E676] font-bold">
             L-BFGS-B {inferenceMs.toFixed(2)} ms
+            {hmlMs !== null ? ` · HML ${hmlMs.toFixed(2)} ms` : ""}
           </span>
         )}
+        <span
+          className={`px-2 py-0.5 rounded border text-[11px] font-bold ${
+            brokerStatus === "connected"
+              ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+              : brokerStatus === "reconnecting"
+              ? "bg-amber-50 text-amber-700 border-amber-300"
+              : "bg-slate-100 text-slate-600 border-slate-300"
+          }`}
+        >
+          {brokerStatus === "connected"
+            ? "LOCAL WS ON"
+            : brokerStatus === "reconnecting"
+            ? "LOCAL WS RETRY"
+            : "LOCAL STANDBY"}
+        </span>
         <div className="flex items-center gap-2">
           <div className={"w-2.5 h-2.5 rounded-full " + colorClass}></div>
           <span>
