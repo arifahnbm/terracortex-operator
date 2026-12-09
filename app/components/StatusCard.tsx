@@ -1,5 +1,6 @@
 interface StatusCardProps {
   strata: "SOFT" | "ROCK";
+  cmsi?: number;
   targetRpm?: number | null;
   targetBucketAngle?: number | null;
   inferenceMs?: number;
@@ -8,6 +9,7 @@ interface StatusCardProps {
 
 export default function StatusCard({
   strata = "ROCK",
+  cmsi = 45,
   targetRpm = null,
   targetBucketAngle = null,
   inferenceMs = 0,
@@ -23,32 +25,34 @@ export default function StatusCard({
     : "shadow-[0_8px_30px_rgba(239,68,68,0.25)]";
 
   const titleText = isHazardActive
-    ? "HAZARD/\nRECOURSE"
+    ? "HAZARD / RECOURSE"
     : strata === "SOFT"
     ? "SOFT GROUND"
-    : "ROCK/\nOVERLOAD";
+    : "ROCK / OVERLOAD";
+  const isCritical = cmsi >= 85;
+  const isWarning = cmsi >= 70 && !isCritical;
 
   return (
     <div
-      className={`relative rounded-xl border border-gray-300 bg-white p-6 overflow-hidden ${shadowColor} ring-1 ${ringColor} w-full h-full flex flex-col justify-center`}
+      className={`relative rounded-xl border border-gray-300 bg-white p-5 overflow-hidden ${shadowColor} ring-1 ${ringColor} w-full h-full flex flex-col justify-between`}
     >
       {/* Glow effect */}
       <div
-        className={`absolute top-0 left-0 right-0 h-4 bg-gradient-to-b ${glowColor} to-transparent opacity-80`}
+        className={`absolute top-0 left-0 right-0 h-3 bg-gradient-to-b ${glowColor} to-transparent opacity-80`}
       ></div>
       <div
-        className={`absolute top-0 bottom-0 left-0 w-4 bg-gradient-to-r ${glowColor} to-transparent opacity-80`}
+        className={`absolute top-0 bottom-0 left-0 w-3 bg-gradient-to-r ${glowColor} to-transparent opacity-80`}
       ></div>
       <div
-        className={`absolute top-0 bottom-0 right-0 w-4 bg-gradient-to-l ${glowColor} to-transparent opacity-80`}
+        className={`absolute top-0 bottom-0 right-0 w-3 bg-gradient-to-l ${glowColor} to-transparent opacity-80`}
       ></div>
       <div
-        className={`absolute bottom-0 left-0 right-0 h-4 bg-gradient-to-t ${glowColor} to-transparent opacity-80`}
+        className={`absolute bottom-0 left-0 right-0 h-3 bg-gradient-to-t ${glowColor} to-transparent opacity-80`}
       ></div>
 
-      <div className="flex flex-row items-center justify-between w-full relative z-10 px-4">
-        <div className="relative w-36 h-36 xl:w-48 xl:h-48 shrink-0 flex items-center justify-center">
-          <svg viewBox="0 0 200 200" className="w-full h-full drop-shadow-2xl">
+      <div className="flex flex-row items-center justify-between w-full relative z-10 px-2 my-auto">
+        <div className="relative w-36 h-36 xl:w-44 xl:h-44 shrink-0 flex items-center justify-center">
+          <svg viewBox="0 0 200 200" className="w-full h-full drop-shadow-xl">
             <path
               d="M 30,120 C 10,80 50,20 100,10 C 160,0 190,60 180,120 C 170,180 120,200 60,180 C 20,160 40,140 30,120 Z"
               fill="#9ca3af"
@@ -65,14 +69,17 @@ export default function StatusCard({
           </svg>
         </div>
 
-        <div className="flex flex-col ml-6">
-          <h2 className="text-2xl font-bold text-gray-700 mb-1">Status:</h2>
-          <h1 className="text-3xl xl:text-4xl font-black text-gray-900 leading-tight whitespace-pre-line">
+        <div className="flex flex-col ml-4 flex-1 min-w-0">
+          <span className="text-xs uppercase font-bold tracking-wider text-gray-500">
+            GROUND STRATA:
+          </span>
+          <h1 className="text-2xl xl:text-3xl font-black text-gray-900 leading-tight">
             {titleText}
           </h1>
 
+          {/* Prescriptive Recourse Target Pill */}
           {isHazardActive && targetRpm !== null && targetBucketAngle !== null && (
-            <div className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#00E676] border border-[#00E676]/40">
+            <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#00E676] border border-[#00E676]/40">
               <span>Target: {Math.round(targetRpm)} RPM</span>
               <span className="text-slate-400">•</span>
               <span>Bucket: {targetBucketAngle.toFixed(1)}°</span>
@@ -82,6 +89,36 @@ export default function StatusCard({
               </span>
             </div>
           )}
+
+          {/* Mini Fatigue Bar */}
+          <div className="mt-2.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+            <div className="flex justify-between text-xs font-bold mb-1">
+              <span className="text-slate-600">Machine Fatigue (CMSI):</span>
+              <span
+                className={
+                  isCritical
+                    ? "text-red-700 font-black"
+                    : isWarning
+                    ? "text-amber-700"
+                    : "text-emerald-700"
+                }
+              >
+                {cmsi} / 100
+              </span>
+            </div>
+            <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  isCritical
+                    ? "bg-red-600"
+                    : isWarning
+                    ? "bg-amber-500"
+                    : "bg-emerald-500"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(5, cmsi))}%` }}
+              ></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

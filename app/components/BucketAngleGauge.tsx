@@ -51,8 +51,8 @@ export default function BucketAngleGauge({
   ) => {
     const angleInRadians = (angleInDegrees * Math.PI) / 180.0;
     return {
-      x: centerX + radius * Math.cos(angleInRadians),
-      y: centerY - radius * Math.sin(angleInRadians),
+      x: Number((centerX + radius * Math.cos(angleInRadians)).toFixed(2)),
+      y: Number((centerY - radius * Math.sin(angleInRadians)).toFixed(2)),
     };
   };
 
@@ -91,7 +91,7 @@ export default function BucketAngleGauge({
   for (let i = 0; i <= 100; i += 10) {
     const deg = valueToAngle(i);
     const p = polarToCartesian(150, 150, 105, deg);
-    const rotation = 90 - deg;
+    const rotation = Number((90 - deg).toFixed(2));
 
     labels.push(
       <g
@@ -114,11 +114,14 @@ export default function BucketAngleGauge({
   }
 
   const currentDialDeg = valueToAngle(renderedAngle);
-  const currentCssRotation = 90 - currentDialDeg;
+  const currentCssRotation = Number((90 - currentDialDeg).toFixed(2));
 
   const showGhost = isHazardActive && targetAngle !== null;
-  const ghostDialDeg = showGhost ? valueToAngle(targetAngle) : currentDialDeg;
-  const ghostCssRotation = 90 - ghostDialDeg;
+  const ghostDialDeg =
+    showGhost && targetAngle !== null
+      ? valueToAngle(targetAngle)
+      : currentDialDeg;
+  const ghostCssRotation = Number((90 - ghostDialDeg).toFixed(2));
   const deltaAngle =
     showGhost && targetAngle !== null ? (targetAngle - angle).toFixed(1) : null;
 
@@ -130,7 +133,8 @@ export default function BucketAngleGauge({
         </h2>
         {showGhost && targetAngle !== null ? (
           <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-950 text-[#00E676] border border-[#00E676]/60 shadow-sm">
-            Target: {targetAngle.toFixed(1)}° ({Number(deltaAngle) >= 0 ? "+" : ""}
+            Target: {targetAngle.toFixed(1)}° (
+            {Number(deltaAngle) >= 0 ? "+" : ""}
             {deltaAngle}°)
           </span>
         ) : (
@@ -146,14 +150,26 @@ export default function BucketAngleGauge({
           className="w-full max-w-[320px] overflow-visible drop-shadow-xl"
         >
           <defs>
-            <linearGradient id="gaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient
+              id="gaugeGradient"
+              x1="0%"
+              y1="0%"
+              x2="100%"
+              y2="0%"
+            >
               <stop offset="0%" stopColor="#ef4444" />
               <stop offset="12%" stopColor="#f97316" />
               <stop offset="50%" stopColor="#22c55e" />
               <stop offset="80%" stopColor="#22c55e" />
               <stop offset="100%" stopColor="#ef4444" />
             </linearGradient>
-            <filter id="ghostGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <filter
+              id="ghostGlow"
+              x="-40%"
+              y="-40%"
+              width="180%"
+              height="180%"
+            >
               <feGaussianBlur stdDeviation="3" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
@@ -246,7 +262,12 @@ export default function BucketAngleGauge({
               strokeWidth="4"
               strokeLinecap="round"
             />
-            <polygon points="-6,-58 6,-58 0,-70" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.5" />
+            <polygon
+              points="-6,-58 6,-58 0,-70"
+              fill="#f8fafc"
+              stroke="#0f172a"
+              strokeWidth="1.5"
+            />
             <circle cx="0" cy="0" r="6" fill="#0f172a" />
           </g>
         </svg>
