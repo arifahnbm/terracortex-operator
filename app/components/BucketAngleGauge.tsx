@@ -221,6 +221,7 @@ export default function BucketAngleGauge({
           {/* Target Ghost Needle (#00E676 Luminous Neon Green, GPU-accelerated) */}
           {showGhost && (
             <g
+              data-testid="target-ghost-needle"
               style={{
                 transform: `translate(150px, 150px) rotate(${ghostCssRotation}deg)`,
                 transformOrigin: "0px 0px",
@@ -247,6 +248,7 @@ export default function BucketAngleGauge({
 
           {/* Current Position Needle (Solid High-Contrast Needle, GPU-accelerated) */}
           <g
+            data-testid="actual-bucket-needle"
             style={{
               transform: `translate(150px, 150px) rotate(${currentCssRotation}deg)`,
               transformOrigin: "0px 0px",

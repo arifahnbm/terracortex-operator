@@ -30,7 +30,10 @@ import {
   computeHmlSummary,
   getHmlLogs,
 } from "./lib/hmlMetrics";
-import { playSoftChime } from "./lib/softChime";
+import {
+  clearChimeEvents,
+  playSoftChime,
+} from "./lib/softChime";
 
 interface ExtendedWindow extends Window {
   webkitAudioContext?: typeof AudioContext;
@@ -81,6 +84,7 @@ const INITIAL_RECOURSE: RecourseResult = {
   evalMs: 0,
   inferenceMs: 0,
   iterations: 0,
+  converged: true,
   kfcCompliant: true,
 };
 
@@ -214,7 +218,11 @@ export default function Home() {
         rpm: pending.parsed.rpm,
         targetBucketAngle: pending.recourse.targetBucketAngleDeg,
         targetRpm: pending.recourse.targetEngineRpm,
+        deltaBucketAngle: pending.recourse.deltaBucketAngleDeg,
+        deltaRpm: pending.recourse.deltaEngineRpm,
         predictedPressureBar: pending.recourse.predictedPressureBar,
+        iterations: pending.recourse.iterations,
+        converged: pending.recourse.converged,
         kfcCompliant: pending.recourse.kfcCompliant,
         withinBudget:
           HML < 50.0 && pending.T_infer <= 20.0 && pending.T_eval <= 1.0,
@@ -259,8 +267,12 @@ export default function Home() {
   // Expose local HML log buffer and injector hook for automated Sprint 4 benchmarking
   useEffect(() => {
     if (typeof window === "undefined") return;
+    clearChimeEvents();
     window.__HML_LOGS__ = getHmlLogs();
-    window.__HML_CLEAR__ = clearHmlLogs;
+    window.__HML_CLEAR__ = () => {
+      clearHmlLogs();
+      clearChimeEvents();
+    };
     window.__HML_SUMMARY__ = () => computeHmlSummary(getHmlLogs());
     window.__TERRACORTEX_INJECT__ = (raw: unknown) => {
       ingestPayload(raw as string | RawTelemetryPayload);

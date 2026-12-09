@@ -79,7 +79,10 @@ export default function StatusCard({
 
           {/* Prescriptive Recourse Target Pill */}
           {isHazardActive && targetRpm !== null && targetBucketAngle !== null && (
-            <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#00E676] border border-[#00E676]/40">
+            <div
+              data-testid="status-target-pill"
+              className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#00E676] border border-[#00E676]/40"
+            >
               <span>Target: {Math.round(targetRpm)} RPM</span>
               <span className="text-slate-400">•</span>
               <span>Bucket: {targetBucketAngle.toFixed(1)}°</span>

@@ -1,0 +1,182 @@
+{
+  "overall_pass": false,
+  "pass_criteria": {
+    "hml_p99_lt_50ms": true,
+    "hml_mean_lt_50ms": true,
+    "hml_100pct_lt_50ms": false,
+    "t_infer_le_20ms": true,
+    "t_ui_le_16_7ms": true,
+    "kfc_100_percent": true,
+    "convergence_100_percent": true
+  },
+  "overall": {
+    "n": 500,
+    "hml": {
+      "mean_ms": 12.1374,
+      "std_ms": 5.5085,
+      "min_ms": 4.6,
+      "median_ms": 11.7,
+      "p95_ms": 18.605,
+      "p99_ms": 24.502,
+      "max_ms": 102.6,
+      "pass_lt_50ms_percent": 99.8
+    },
+    "decomposition": {
+      "T_eval": {
+        "mean_ms": 0.0242,
+        "p99_ms": 0.101
+      },
+      "T_infer": {
+        "mean_ms": 0.0982,
+        "p99_ms": 0.602,
+        "pass_le_20ms_percent": 100.0
+      },
+      "T_pipe": {
+        "mean_ms": 0.0328,
+        "p99_ms": 0.2
+      },
+      "T_UI": {
+        "mean_ms": 11.9822,
+        "p99_ms": 24.103,
+        "pass_le_16_7ms_percent": 92.0
+      }
+    },
+    "kfc_percent": 100.0,
+    "convergence_percent": 100.0,
+    "safe_pressure_le_28_percent": 53.2,
+    "feasible_scenarios_count": 266,
+    "feasible_safe_pressure_le_28_percent": 100.0,
+    "bound_saturated_count": 234,
+    "mean_pressure_drop_bar": 8.9,
+    "ui_rendered_percent": 100.0,
+    "mean_iterations": 8.83
+  },
+  "by_category": {
+    "light_critical": {
+      "n": 150,
+      "hml": {
+        "mean_ms": 13.3087,
+        "std_ms": 8.5742,
+        "min_ms": 4.6,
+        "median_ms": 12.4,
+        "p95_ms": 19.52,
+        "p99_ms": 32.327,
+        "max_ms": 102.6,
+        "pass_lt_50ms_percent": 99.33
+      },
+      "decomposition": {
+        "T_eval": {
+          "mean_ms": 0.0327,
+          "p99_ms": 0.251
+        },
+        "T_infer": {
+          "mean_ms": 0.1393,
+          "p99_ms": 0.8,
+          "pass_le_20ms_percent": 100.0
+        },
+        "T_pipe": {
+          "mean_ms": 0.0353,
+          "p99_ms": 0.251
+        },
+        "T_UI": {
+          "mean_ms": 13.1013,
+          "p99_ms": 32.082,
+          "pass_le_16_7ms_percent": 87.33
+        }
+      },
+      "kfc_percent": 100.0,
+      "convergence_percent": 100.0,
+      "safe_pressure_le_28_percent": 69.33,
+      "feasible_scenarios_count": 104,
+      "feasible_safe_pressure_le_28_percent": 100.0,
+      "bound_saturated_count": 46,
+      "mean_pressure_drop_bar": 7.79,
+      "ui_rendered_percent": 100.0,
+      "mean_iterations": 11.18
+    },
+    "high_critical_near_bound": {
+      "n": 200,
+      "hml": {
+        "mean_ms": 11.651,
+        "std_ms": 3.4207,
+        "min_ms": 4.8,
+        "median_ms": 11.0,
+        "p95_ms": 17.405,
+        "p99_ms": 21.201,
+        "max_ms": 24.5,
+        "pass_lt_50ms_percent": 100.0
+      },
+      "decomposition": {
+        "T_eval": {
+          "mean_ms": 0.022,
+          "p99_ms": 0.1
+        },
+        "T_infer": {
+          "mean_ms": 0.077,
+          "p99_ms": 0.301,
+          "pass_le_20ms_percent": 100.0
+        },
+        "T_pipe": {
+          "mean_ms": 0.0355,
+          "p99_ms": 0.2
+        },
+        "T_UI": {
+          "mean_ms": 11.5165,
+          "p99_ms": 21.102,
+          "pass_le_16_7ms_percent": 94.0
+        }
+      },
+      "kfc_percent": 100.0,
+      "convergence_percent": 100.0,
+      "safe_pressure_le_28_percent": 42.0,
+      "feasible_scenarios_count": 84,
+      "feasible_safe_pressure_le_28_percent": 100.0,
+      "bound_saturated_count": 116,
+      "mean_pressure_drop_bar": 9.44,
+      "ui_rendered_percent": 100.0,
+      "mean_iterations": 7.42
+    },
+    "dynamic_env_spike": {
+      "n": 150,
+      "hml": {
+        "mean_ms": 11.6147,
+        "std_ms": 3.2404,
+        "min_ms": 4.7,
+        "median_ms": 11.5,
+        "p95_ms": 17.56,
+        "p99_ms": 20.163,
+        "max_ms": 22.4,
+        "pass_lt_50ms_percent": 100.0
+      },
+      "decomposition": {
+        "T_eval": {
+          "mean_ms": 0.0187,
+          "p99_ms": 0.1
+        },
+        "T_infer": {
+          "mean_ms": 0.0853,
+          "p99_ms": 0.653,
+          "pass_le_20ms_percent": 100.0
+        },
+        "T_pipe": {
+          "mean_ms": 0.0267,
+          "p99_ms": 0.1
+        },
+        "T_UI": {
+          "mean_ms": 11.484,
+          "p99_ms": 20.112,
+          "pass_le_16_7ms_percent": 94.0
+        }
+      },
+      "kfc_percent": 100.0,
+      "convergence_percent": 100.0,
+      "safe_pressure_le_28_percent": 52.0,
+      "feasible_scenarios_count": 78,
+      "feasible_safe_pressure_le_28_percent": 100.0,
+      "bound_saturated_count": 72,
+      "mean_pressure_drop_bar": 9.28,
+      "ui_rendered_percent": 100.0,
+      "mean_iterations": 8.35
+    }
+  }
+}

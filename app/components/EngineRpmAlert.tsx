@@ -52,7 +52,10 @@ export default function EngineRpmAlert({
           Engine RPM: {Math.round(rpm)} RPM
         </h2>
         {hasTarget && targetRpm !== null ? (
-          <span className="px-3 py-1 rounded-lg text-sm font-extrabold bg-emerald-950 text-[#00E676] border border-[#00E676]/60 shadow-sm">
+          <span
+            data-testid="rpm-target-badge"
+            className="px-3 py-1 rounded-lg text-sm font-extrabold bg-emerald-950 text-[#00E676] border border-[#00E676]/60 shadow-sm"
+          >
             Target: {Math.round(targetRpm)} RPM ({deltaRpm >= 0 ? "+" : ""}
             {Math.round(deltaRpm)})
           </span>
@@ -73,6 +76,7 @@ export default function EngineRpmAlert({
         {/* Target RPM Ghost Marker (#00E676) */}
         {targetPos !== null && (
           <div
+            data-testid="rpm-target-marker"
             className="absolute top-[-10px] bottom-[-10px] w-[4px] rounded-full bg-[#00E676] shadow-[0_0_8px_#00E676] z-20 transition-all duration-150"
             style={{ left: `${targetPos}%` }}
             title={`Target: ${targetRpm} RPM`}

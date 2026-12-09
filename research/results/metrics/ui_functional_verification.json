@@ -1,0 +1,39 @@
+{
+  "nominal_mode_pass": true,
+  "hazard_mode_pass": true,
+  "soft_chime_one_shot_pass": true,
+  "recovery_dormant_pass": true,
+  "details": {
+    "nominalCheck": {
+      "ghostExists": false,
+      "actualExists": true,
+      "rpmBadgeExists": false,
+      "chimeCount": 0
+    },
+    "hazardCheck": {
+      "ghostExists": true,
+      "ghostStroke": "#00E676",
+      "rpmBadgeText": "Target: 1734 RPM (-146)",
+      "statusPillText": "Target: 1734 RPM•Bucket: 45.8°•L-BFGS-B 3.00 ms",
+      "chimeEvents": [
+        "hazard"
+      ]
+    },
+    "repeatHazardChimes": [
+      "hazard"
+    ],
+    "recoveryCheck": {
+      "ghostExists": false,
+      "rpmBadgeExists": false,
+      "chimeEvents": [
+        "hazard",
+        "safe"
+      ]
+    },
+    "muteLabelAfterClick": "UNMUTE SOFT CHIME",
+    "mutedChimeEvents": [
+      "hazard",
+      "safe"
+    ]
+  }
+}

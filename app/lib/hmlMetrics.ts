@@ -27,7 +27,11 @@ export interface HmlTelemetryRecord {
   rpm: number;
   targetBucketAngle: number | null;
   targetRpm: number | null;
+  deltaBucketAngle: number;
+  deltaRpm: number;
   predictedPressureBar: number;
+  iterations: number;
+  converged: boolean;
   kfcCompliant: boolean;
   withinBudget: boolean;
   recordedAtIso: string;

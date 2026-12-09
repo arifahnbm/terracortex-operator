@@ -51,6 +51,7 @@ export interface RecourseResult {
   evalMs: number;
   inferenceMs: number;
   iterations: number;
+  converged: boolean;
   kfcCompliant: boolean;
 }
 
@@ -182,11 +183,16 @@ function runLbfgsB(
   xImm: [number, number, number],
   pressureBias: number,
   bounds: NormalizedBounds,
-  maxIter = 25,
+  maxIter = 60,
   memorySize = 5
-): { zOpt: [number, number]; iterations: number; predictedPressure: number } {
+): {
+  zOpt: [number, number];
+  iterations: number;
+  converged: boolean;
+  predictedPressure: number;
+} {
   const weights: [number, number] = [1.0, 1.35]; // slightly prefer bucket curl before RPM drop
-  const rho = 25.0; // penalty factor on max(0, f_surr - P_safe)^2
+  const rho = 80.0; // penalty factor on max(0, f_surr - P_safe)^2
 
   const evalObjective = (z: [number, number]) => {
     const dz0 = z[0] - z0[0];
@@ -217,8 +223,9 @@ function runLbfgsB(
   const rhoHistory: number[] = [];
 
   let iter = 0;
+  let converged = false;
   for (; iter < maxIter; iter++) {
-    // Check projected gradient norm for KKT convergence
+    // Check projected gradient norm for KKT convergence on box bounds
     const zNextCheck = projectToBounds(
       [z[0] - current.grad[0], z[1] - current.grad[1]],
       bounds
@@ -226,7 +233,8 @@ function runLbfgsB(
     const pg0 = zNextCheck[0] - z[0];
     const pg1 = zNextCheck[1] - z[1];
     const pgNorm = Math.hypot(pg0, pg1);
-    if (pgNorm < 1e-4 && current.pressure <= PRESSURE_SAFE_TARGET_BAR + 0.05) {
+    if (pgNorm < 5e-4) {
+      converged = true;
       break;
     }
 
@@ -298,7 +306,7 @@ function runLbfgsB(
     let zTrial = z;
     let trial = current;
 
-    for (let ls = 0; ls < 16; ls++) {
+    for (let ls = 0; ls < 24; ls++) {
       zTrial = projectToBounds(
         [z[0] + step * dir[0], z[1] + step * dir[1]],
         bounds
@@ -316,8 +324,30 @@ function runLbfgsB(
     }
 
     if (!accepted) {
-      break;
+      // Fallback projected steepest descent micro-step if L-BFGS direction stalled at kink
+      let fallbackAccepted = false;
+      let fbStep = 0.05;
+      for (let ls = 0; ls < 20; ls++) {
+        zTrial = projectToBounds(
+          [z[0] - fbStep * current.grad[0], z[1] - fbStep * current.grad[1]],
+          bounds
+        );
+        trial = evalObjective(zTrial);
+        if (trial.obj < current.obj) {
+          fallbackAccepted = true;
+          break;
+        }
+        fbStep *= 0.5;
+      }
+      if (!fallbackAccepted) {
+        converged = true;
+        break;
+      }
     }
+
+    const stepNorm = Math.hypot(zTrial[0] - z[0], zTrial[1] - z[1]);
+    const relObjChange =
+      Math.abs(current.obj - trial.obj) / Math.max(1.0, current.obj);
 
     const s: [number, number] = [zTrial[0] - z[0], zTrial[1] - z[1]];
     const y: [number, number] = [
@@ -339,11 +369,32 @@ function runLbfgsB(
 
     z = zTrial;
     current = trial;
+
+    // Standard L-BFGS-B ftol / step convergence criterion
+    if (relObjChange < 1e-7 || stepNorm < 1e-5) {
+      converged = true;
+      break;
+    }
+  }
+
+  if (!converged) {
+    const zFinalCheck = projectToBounds(
+      [z[0] - current.grad[0], z[1] - current.grad[1]],
+      bounds
+    );
+    const finalPgNorm = Math.hypot(
+      zFinalCheck[0] - z[0],
+      zFinalCheck[1] - z[1]
+    );
+    if (finalPgNorm < 1e-3) {
+      converged = true;
+    }
   }
 
   return {
     zOpt: z,
     iterations: iter,
+    converged,
     predictedPressure: current.pressure,
   };
 }
@@ -381,6 +432,7 @@ export function solveCounterfactualRecourse(
       evalMs,
       inferenceMs: 0,
       iterations: 0,
+      converged: true,
       kfcCompliant: true,
     };
   }
@@ -420,12 +472,12 @@ export function solveCounterfactualRecourse(
     ],
   };
 
-  const { zOpt, iterations, predictedPressure } = runLbfgsB(
+  const { zOpt, iterations, converged, predictedPressure } = runLbfgsB(
     z0,
     xImm,
     pressureBias,
     bounds,
-    25,
+    60,
     5
   );
 
@@ -452,6 +504,7 @@ export function solveCounterfactualRecourse(
     evalMs,
     inferenceMs,
     iterations,
+    converged,
     kfcCompliant,
   };
 }

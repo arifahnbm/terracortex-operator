@@ -6,6 +6,7 @@ interface MuteButtonProps {
 export default function MuteButton({ isMuted, onToggle }: MuteButtonProps) {
   return (
     <button
+      data-testid="mute-chime-button"
       onClick={onToggle}
       className={`w-full mt-4 py-4 rounded-xl transition-colors font-bold text-2xl tracking-wide shadow-lg border ${
         isMuted
